@@ -53,3 +53,9 @@ dkms.conf
 
 # debug information files
 *.dwo
+
+# Syscall Vaccine
+svac
+svac-runs/
+targets/mycp_bug
+targets/mycp_fixed

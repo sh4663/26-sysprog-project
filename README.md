@@ -89,7 +89,17 @@ make
 | `-t 초` | 3 | 시나리오 하나의 제한 시간 |
 | `--text` | | curses 화면 대신 텍스트 리포트로 출력 |
 
-> 테스트 대상은 실행할 때마다 결과가 같은(결정적인) 프로그램이어야 합니다.
+| 종료 코드 | 의미 |
+| --- | --- |
+| 0 | Silent failure, Crash, Hang이 하나도 없음 |
+| 1 | 위 셋 중 하나 이상 발견 |
+| 2 | 사용법 오류 또는 실행 실패 |
+
+**대상 프로그램 조건**
+
+- 실행할 때마다 결과가 같은(결정적인) 프로그램이어야 합니다. svac는 정상 실행을 2번 해서 다르면 경고합니다.
+- `-static`으로 빌드한 프로그램을 권장합니다. 동적 링크 프로그램은 로더가 여는 파일(libc 등)까지 시나리오에 포함됩니다.
+- 대상이 만드는 자식 프로세스는 추적하지 않습니다.
 
 ## 폴더 구조
 
@@ -102,6 +112,7 @@ make
 ├── explorer.c    시나리오 생성 · 동시 실행 · 타임아웃
 ├── verdict.c     결과 판정
 ├── ui.c          curses 화면 · 텍스트 리포트
+├── util.c        공용 도우미 (sysname 등)
 ├── targets/      테스트용 프로그램 (mycp_bug, mycp_fixed 등)
 ├── Makefile
 └── README.md
@@ -111,11 +122,108 @@ make
 
 | 이름 | 담당 |
 | --- | --- |
-| 박성해 | 시나리오 생성 · 실행 (`explorer.c`) |
-| 배한결 | ptrace 주입 엔진 (`engine.c`, `regs.c`) |
-| 이민석 | 판정 · 화면 (`verdict.c`, `ui.c`) |
+| 박성해 | 시나리오 생성 · 실행 (`explorer.c`), 전체 흐름 (`main.c`), `Makefile` |
+| 배한결 | ptrace 주입 엔진 (`engine.c`, `regs.c`), 공용 도우미 (`util.c`) |
+| 이민석 | 판정 · 화면 (`verdict.c`, `ui.c`), 테스트 대상 프로그램 (`targets/`) |
+
+`svac.h`와 `README.md`는 셋이 함께 관리합니다.
 
 ## 협업 규칙
 
+### 브랜치 · PR
+
 - `main`에는 직접 push하지 않고, 브랜치(`feat/engine`, `feat/explorer`, `feat/ui`)에서 작업한 뒤 Pull Request로 합칩니다.
-- `svac.h`를 바꿀 때는 별도 PR로 올리고 팀원 모두 확인합니다.
+- 각자 자기 파트 파일만 수정합니다.
+- `svac.h`를 바꿀 때는 `svac.h`만 고치는 PR을 따로 올리고, 팀원 모두 확인한 뒤 합칩니다.
+- 커밋 메시지 앞에 파트 이름을 붙입니다. 예: `engine: openat 주입 구현`
+
+### 반드시 맞춰야 하는 인터페이스 (`svac.h`)
+
+아래 항목이 다르면 합쳤을 때 컴파일이 안 되거나 잘못 동작합니다. 모두 `svac.h`에 정의하고, 이 헤더를 기준으로 개발합니다.
+
+**1. 파트 간 함수**
+
+```c
+/* engine.c : 시나리오 1개 실행. sc == NULL이면 주입 없이 정상 실행 */
+int engine_run(const char *workdir, char *const argv[],
+               const scenario *sc, run_result *out);
+
+/* explorer.c : 시나리오 목록 생성(반환: 개수), 전체 실행 */
+int plan_scenarios(const char *trace_path, scenario **out_list);
+int run_all(char *const argv[], scenario *list, int n,
+            int max_jobs, int timeout_sec, run_result *results);
+
+/* verdict.c : 판정 */
+verdict judge(const scenario *sc, const run_result *r,
+              const char *origin_dir, const char *run_dir);
+const char *verdict_name(verdict v);   /* "OK", ..., "Silent failure" */
+
+/* util.c : 시스템 콜 번호 -> 이름 */
+const char *sysname(int sysno);
+
+/* ui.c : 화면 */
+void ui_init(int use_curses);
+void ui_update(int idx, const scenario *sc, verdict v);
+void ui_finish(void);
+```
+
+**2. 구조체 · enum**
+
+- `scenario`, `run_result`, `verdict`, `inj_type`의 필드 이름·순서·의미를 바꾸지 않습니다.
+- enum은 숫자로 주고받으므로 **값의 순서를 바꾸지 않습니다.**
+
+**3. 값의 의미**
+
+| 항목 | 규칙 |
+| --- | --- |
+| 시스템 콜 표기 | 커널 번호(`SYS_openat`, `SYS_write` 등, `<sys/syscall.h>`). 화면 표시는 `sysname(int sysno)` 하나로 통일 |
+| `nth` | **1부터** 셈 (1 = 첫 번째 호출) |
+| errno 값 | **양수**로 저장 (`ENOSPC`). 음수 변환은 엔진이 함 |
+| 부분 I/O의 `value` | 줄인 뒤의 **새 count** (예: 1) |
+| `run_result.status` | `waitpid` 결과를 **그대로** 저장. 해석은 판정 파트가 함 |
+| 함수 반환값 | 성공 0(또는 개수), 실패 -1 |
+| 메모리 | `plan_scenarios`가 만든 목록은 부른 쪽(`main.c`)이 `free` |
+
+**4. 파일 · 폴더 규칙**
+
+```
+svac-runs/
+├── origin/     정상 실행
+├── 0001/       시나리오 1번 (폴더 이름은 %04d)
+└── ...
+```
+
+- 각 폴더 안 로그 파일 이름: `stdout.log`, `stderr.log`, `trace.log`
+- `trace.log` 한 줄 형식: `seq sysno nth arg0 arg1 arg2 ret inj` (공백 구분, 10진수)
+  - `nth`: 그 시스템 콜 종류의 몇 번째 호출인지 (1부터), `inj`: 이 호출에 주입했으면 1
+  - 모든 시스템 콜을 기록하고, 횟수는 대상의 `execve`가 끝난 뒤부터 셉니다.
+- tracer → 메인 pipe로는 `run_result` 구조체를 그대로 `write` / `read`
+
+**5. 시나리오 생성 규칙**
+
+| 시스템 콜 | 주입하는 실패 |
+| --- | --- |
+| `openat` | ENOENT |
+| `read` | EIO, EINTR, 부분 I/O (count → 1) |
+| `write` | ENOSPC, EIO, 부분 I/O (count → 1) |
+| `close` | EIO |
+| 시그널 | 첫 번째 `read`에 SIGINT, 첫 번째 `write`에 SIGPIPE |
+
+- 정상 실행에 나온 위 시스템 콜의 모든 호출마다 해당 실패를 하나씩 만듭니다.
+- 시나리오가 `MAX_SCENARIOS`(1024)를 넘으면 앞에서부터 1024개만 씁니다.
+
+**6. 상수 · 빌드**
+
+```c
+#define MAX_SCENARIOS 1024
+#define PATH_LEN      256
+#define RUN_ROOT      "svac-runs"
+```
+
+- 컴파일 옵션: `-Wall -Wextra -std=gnu11`, 경고 없이 빌드
+- `svac.h`에는 중복 포함 방지(`#ifndef SVAC_H`)를 넣습니다.
+
+### 코드 스타일 (권장)
+
+- 이름은 `snake_case`, 함수 앞에 파트 접두어(`engine_`, `ui_` 등)
+- 들여쓰기는 스페이스 4칸
