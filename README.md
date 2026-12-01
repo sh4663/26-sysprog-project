@@ -150,13 +150,16 @@ int engine_run(const char *workdir, char *const argv[],
 
 /* explorer.c : 시나리오 목록 생성(반환: 개수), 전체 실행 */
 int plan_scenarios(const char *trace_path, scenario **out_list);
+typedef void (*run_done_fn)(int idx, const scenario *sc, const run_result *r);
 int run_all(char *const argv[], scenario *list, int n,
-            int max_jobs, int timeout_sec, run_result *results);
+            int max_jobs, int timeout_sec, run_result *results,
+            run_done_fn on_done);   /* 하나 끝날 때마다 on_done 호출 (NULL 가능) */
 
 /* verdict.c : 판정 */
 verdict judge(const scenario *sc, const run_result *r,
               const char *origin_dir, const char *run_dir);
 const char *verdict_name(verdict v);   /* "OK", ..., "Silent failure" */
+int outputs_equal(const char *dir_a, const char *dir_b);  /* 같으면 1, 다르면 0, 오류 -1 */
 
 /* util.c : 시스템 콜 번호 -> 이름 */
 const char *sysname(int sysno);
@@ -188,7 +191,8 @@ void ui_finish(void);
 
 ```
 svac-runs/
-├── origin/     정상 실행
+├── origin/     정상 실행 (판정 기준)
+├── origin2/    정상 실행 2회차 (결정성 검사용, origin과 outputs_equal로 비교)
 ├── 0001/       시나리오 1번 (폴더 이름은 %04d)
 └── ...
 ```
@@ -198,6 +202,12 @@ svac-runs/
   - `nth`: 그 시스템 콜 종류의 몇 번째 호출인지 (1부터), `inj`: 이 호출에 주입했으면 1
   - 모든 시스템 콜을 기록하고, 횟수는 대상의 `execve`가 끝난 뒤부터 셉니다.
 - tracer → 메인 pipe로는 `run_result` 구조체를 그대로 `write` / `read`
+- **작업 폴더와 경로**
+  - 엔진은 대상을 exec하기 전에 `chdir(workdir)` 합니다. 대상이 상대 경로로 만드는 출력 파일은 각 폴더 안에 생깁니다.
+  - `main.c`는 argv 중 **실행 전에 이미 존재하는 파일**(대상 프로그램 경로, 입력 파일)을 절대 경로로 바꿔서 넘깁니다. 출력 파일 이름은 그대로 둡니다.
+  - 그래서 출력 파일은 svac 실행 전에 현재 폴더에 없어야 합니다.
+  - `outputs_equal`은 `stdout.log`와, 로그 3개를 뺀 폴더 안의 모든 파일을 비교합니다.
+- **타임아웃:** `run_all`이 제한 시간을 넘긴 tracer를 `SIGKILL` 하고 `timed_out = 1`로 채웁니다. 엔진은 `PTRACE_O_EXITKILL`을 켜서 tracer가 죽으면 대상도 함께 죽게 합니다.
 
 **5. 시나리오 생성 규칙**
 
@@ -210,6 +220,7 @@ svac-runs/
 | 시그널 | 첫 번째 `read`에 SIGINT, 첫 번째 `write`에 SIGPIPE |
 
 - 정상 실행에 나온 위 시스템 콜의 모든 호출마다 해당 실패를 하나씩 만듭니다.
+- 순서: `trace.log` 순서대로, 한 호출 안에서는 위 표에 적힌 순서. 시그널 시나리오는 그 호출(첫 번째 `read`/`write`)의 다른 시나리오 바로 뒤에 붙입니다.
 - 시나리오가 `MAX_SCENARIOS`(1024)를 넘으면 앞에서부터 1024개만 씁니다.
 
 **6. 상수 · 빌드**
