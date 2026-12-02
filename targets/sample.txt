@@ -1,0 +1,6 @@
+line 1: Syscall Vaccine sample input for mycp / mycat tests.
+line 2: Syscall Vaccine sample input for mycp / mycat tests.
+line 3: Syscall Vaccine sample input for mycp / mycat tests.
+line 4: Syscall Vaccine sample input for mycp / mycat tests.
+line 5: Syscall Vaccine sample input for mycp / mycat tests.
+line 6: Syscall Vaccine sample input for mycp / mycat tests.
