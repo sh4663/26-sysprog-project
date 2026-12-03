@@ -105,8 +105,9 @@ int plan_scenarios(const char *trace_path, scenario **out_list)
         if (line[0] == '\n' || line[0] == '\0')
             continue;   /* 빈 줄은 건너뜀 */
 
-        /* seq, arg0~2, ret는 쓰지 않으므로 읽고 버린다 (%*ld) */
-        if (sscanf(line, "%*ld %d %d %*ld %*ld %*ld %*ld %d",
+        /* seq, arg0~2, ret는 쓰지 않으므로 단어 단위로 읽고 버린다 (%*s).
+         * (%*ld는 gcc가 -Wformat 경고를 냄) */
+        if (sscanf(line, "%*s %d %d %*s %*s %*s %*s %d",
                    &sysno, &nth, &inj) != 3 || nth < 1) {
             fprintf(stderr, "%s: 잘못된 줄: %s", trace_path, line);
             free(list);
