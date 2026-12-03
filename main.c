@@ -123,6 +123,14 @@ static int main_prepare_dirs(void)
     return 0;
 }
 
+/* 파일이 없거나 비어 있으면 1 */
+static int main_file_empty(const char *path)
+{
+    struct stat st;
+
+    return stat(path, &st) != 0 || st.st_size == 0;
+}
+
 /* 정상 실행이 제한 시간을 넘기면 svac를 끝낸다.
  * (엔진의 PTRACE_O_EXITKILL로 대상도 함께 죽는다) */
 static void main_on_alarm(int sig)
@@ -221,6 +229,16 @@ int main(int argc, char *argv[])
     if (main_run_origin(ORIGIN_PATH, target, timeout_sec, &r1) != 0 ||
         main_run_origin(ORIGIN2_PATH, target, timeout_sec, &r2) != 0)
         goto out;
+
+    /* exec 실패: 엔진은 대상이 exit 127로 끝난 것처럼 돌려주고,
+     * execve가 끝나지 않았으므로 trace.log는 비어 있다 */
+    if (WIFEXITED(r1.status) && WEXITSTATUS(r1.status) == 127 &&
+        main_file_empty(ORIGIN_PATH "/" TRACE_LOG)) {
+        fprintf(stderr, "svac: 대상 프로그램을 실행할 수 없습니다: %s "
+                        "(자세한 내용: %s/%s)\n",
+                target[0], ORIGIN_PATH, STDERR_LOG);
+        goto out;
+    }
 
     if (!WIFEXITED(r1.status) || WEXITSTATUS(r1.status) != 0)
         fprintf(stderr, "svac: 경고: 정상 실행이 exit 0으로 끝나지 않았습니다\n");
