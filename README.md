@@ -131,6 +131,24 @@ rm -rf svac-runs
 | `mycat_crash` | `fopen` 실패를 확인하지 않는 cat (NULL 역참조) | Crash 발견, exit 1 |
 | `nondet` | 실행마다 결과가 달라지는 프로그램 | 결정성 경고 |
 
+### 스크린샷
+
+**curses 결과 화면** · `mycp_bug`의 시나리오 45개 중 30개가 Silent failure로 판정됩니다.
+
+![curses 결과 목록](docs/screenshots/01_curses_list.png)
+
+**시나리오 상세 화면 (Enter)** · 첫 번째 `write`에 `ENOSPC`를 주입한 시점(노란 줄)과, 정상 실행 대비 출력 파일이 어디서부터 달라졌는지 보여줍니다. stderr가 비어 있어 프로그램이 실패를 알리지 않았음을 알 수 있습니다.
+
+![시나리오 상세](docs/screenshots/02_scenario_detail.png)
+
+**고친 버전 (`--text`)** · `mycp_fixed`는 같은 45개 시나리오에서 Silent failure 0개 (Handled 22, OK 21, Expected 2).
+
+![mycp_fixed 텍스트 리포트](docs/screenshots/03_fixed_text_report.png)
+
+**Crash 탐지** · `mycat_crash`는 `openat`에 `ENOENT`를 넣으면 NULL 역참조로 죽어 Crash로 판정됩니다.
+
+![mycat_crash 텍스트 리포트](docs/screenshots/04_mycat_crash.png)
+
 ### 자동 검사
 
 ```bash
