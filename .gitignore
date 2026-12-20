@@ -59,3 +59,4 @@ svac
 svac-runs/
 targets/mycp_bug
 targets/mycp_fixed
+tests/check
