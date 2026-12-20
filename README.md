@@ -4,8 +4,6 @@
 
 ELEC462 시스템 프로그래밍 팀 프로젝트 · Team 16 (박성해, 배한결, 이민석)
 
-> **개발 중입니다.** 아래 사용법은 목표로 하는 동작이며, 구현 진행에 따라 바뀔 수 있습니다.
-
 ## 소개
 
 ```c
@@ -101,6 +99,46 @@ make
 - `-static`으로 빌드한 프로그램을 권장합니다. 동적 링크 프로그램은 로더가 여는 파일(libc 등)까지 시나리오에 포함됩니다.
 - 대상이 만드는 자식 프로세스는 추적하지 않습니다.
 
+## 데모
+
+`targets/`에 있는 복사 프로그램 두 개로 차이를 확인할 수 있습니다. svac는 현재 폴더에 `svac-runs/`를 만들고, 출력 파일(`out.txt`)이 현재 폴더에 없어야 하므로 빈 폴더에서 실행합니다.
+
+```bash
+make
+mkdir -p /tmp/svac-demo && cd /tmp/svac-demo
+
+# 1. 버그 있는 버전: write 반환값을 확인하지 않음 → Silent failure 발견, 종료 코드 1
+~/26-sysprog-project/svac --text ~/26-sysprog-project/targets/mycp_bug \
+    ~/26-sysprog-project/targets/sample.txt out.txt
+
+# 2. 고친 버전: 같은 시나리오에서 버그 없음, 종료 코드 0
+rm -rf svac-runs
+~/26-sysprog-project/svac --text ~/26-sysprog-project/targets/mycp_fixed \
+    ~/26-sysprog-project/targets/sample.txt out.txt
+
+# 3. curses 화면으로 보기 (q로 종료)
+rm -rf svac-runs
+~/26-sysprog-project/svac ~/26-sysprog-project/targets/mycp_bug \
+    ~/26-sysprog-project/targets/sample.txt out.txt
+```
+
+(레포를 `~/26-sysprog-project`에 clone했다고 가정한 경로입니다.)
+
+| 테스트 대상 | 내용 | 기대 결과 |
+| --- | --- | --- |
+| `mycp_bug` | `write` 반환값을 확인하지 않는 복사 | Silent failure 발견, exit 1 |
+| `mycp_fixed` | 부분 쓰기·에러를 처리하도록 고친 복사 | 버그 없음, exit 0 |
+| `mycat_crash` | `fopen` 실패를 확인하지 않는 cat (NULL 역참조) | Crash 발견, exit 1 |
+| `nondet` | 실행마다 결과가 달라지는 프로그램 | 결정성 경고 |
+
+### 자동 검사
+
+```bash
+make check
+```
+
+위 네 대상으로 svac를 실행해 종료 코드와 경고가 기대와 같은지 확인하고, 대상마다 `PASS`/`FAIL`을 출력합니다 (`tests/check.c`).
+
 ## 폴더 구조
 
 ```
@@ -109,11 +147,13 @@ make
 ├── main.c        옵션 처리, 전체 흐름
 ├── engine.c      ptrace 주입 엔진
 ├── regs.c        아키텍처별 레지스터 접근
+├── regs.h        레지스터 접근 함수 선언
 ├── explorer.c    시나리오 생성 · 동시 실행 · 타임아웃
 ├── verdict.c     결과 판정
 ├── ui.c          curses 화면 · 텍스트 리포트
 ├── util.c        공용 도우미 (sysname 등)
-├── targets/      테스트용 프로그램 (mycp_bug, mycp_fixed 등)
+├── targets/      테스트용 프로그램 (mycp_bug, mycp_fixed, mycat_crash, nondet, sample.txt)
+├── tests/        자동 검사 프로그램 (check.c, make check로 실행)
 ├── Makefile
 └── README.md
 ```
@@ -124,7 +164,7 @@ make
 | --- | --- |
 | 박성해 | 시나리오 생성 · 실행 (`explorer.c`), 전체 흐름 (`main.c`), `Makefile` |
 | 배한결 | ptrace 주입 엔진 (`engine.c`, `regs.c`), 공용 도우미 (`util.c`) |
-| 이민석 | 판정 · 화면 (`verdict.c`, `ui.c`), 테스트 대상 프로그램 (`targets/`) |
+| 이민석 | 판정 · 화면 (`verdict.c`, `ui.c`), 테스트 대상 프로그램 (`targets/`), 자동 검사 (`tests/`) |
 
 `svac.h`와 `README.md`는 셋이 함께 관리합니다.
 
